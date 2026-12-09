@@ -1,8 +1,5 @@
-1) latest Release Rel-21.07.780.1 on 03.11.2021:Rel-21.07.780.1
-2) Release Rel-21.04.758 on 06.05.2021:Rel-21.04.758
-3) Release Rel-21.01.743 on 13.05.2021:Rel-21.01.743
-4) Staging:Rel-21.07.780
-5) Dev:test
-6) cloud-qa:Rel-21.07.785
-7) cloud-staging:Rel-21.07.785
-8) cloud-production:Rel-21.07.785
+1) latest Release Rel-23.13.6295 on 29.09.2024:Rel-23.13.6295
+2) Release Rel-23.05.4922 on 01.04.2023:Rel-23.05.4922
+3) Release Rel-22.08.934 on 10.08.2022:Rel-22.08.934
+4) Staging:Rel-26.30.1482
+5) Dev:Rel-26.110.2098
