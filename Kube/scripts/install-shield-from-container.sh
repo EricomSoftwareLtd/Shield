@@ -10,8 +10,11 @@ ES_repo_docker="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/maste
 ES_file_docker="install-docker.sh"
 ES_repo_versions="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/master/Shield-Releases.txt"
 ES_repo_versions_file="shield-releases.txt"
-DOCKER_USER="ericomshield1"
-PASSWORD=""
+# Shield images are hosted in the Ericom Shield registry
+ES_REGISTRY="registry.ericomcloud.net"
+ES_IMAGES_REPO="$ES_REGISTRY/axmubmwqex9n/securebrowsing"
+DOCKER_USER=""   # registry user provided by Ericom (--registry-user), mandatory
+PASSWORD=""      # registry password provided by Ericom (-p|--registry-password), mandatory
 DOCKER_LOGIN_FILE="$HOME/.docker/config.json"
 SHIELD_CLI='shield-cli'
 SHIELD_CMD="/usr/bin/$SHIELD_CLI"
@@ -30,18 +33,19 @@ function usage() {
     #these ones are un-documented: [-d|--dev] [-s|--staging] [-O|Offline]
     echo
     echo " Usage: "
-    echo "$CMD -p <PASSWORD> [-v|--version <version-name>] [-r|--releases] [--registry <Shield-Registry-IP:Port>] [-n|--namespace <NAMESPACE> (<NAMESPACE>)] [-l|--label] [-h|--help]"
+    echo "$CMD --registry-user <USER> --registry-password <PASSWORD> [-v|--version <version-name>] [-r|--releases] [--registry <Shield-Registry-IP:Port>] [-n|--namespace <NAMESPACE> (<NAMESPACE>)] [-l|--label] [-h|--help]"
 
     if [ "-$1" = "-h" ]; then
         echo
-        echo "   -p <PASSWORD>        Password provided by Ericom"
-        echo "   -v                   Install a specific version (e.g. Rel-20.05.649)"
-        echo "   -r                   List the last 3 official Releases"
-        echo "   --registry <IP:Port> Offline Registry"
-        echo "   -n <NS> [NS]         Install specific Namespace(s)"
-        echo "                        Namespaces: shield-management, shield-proxy, shield-farm, shield-elk"
-        echo "   -l                   Set Label(s) on the node"
-        echo "   -h                   Display this message"
+        echo "   --registry-user <USER>             Registry user provided by Ericom (mandatory)"
+        echo "   -p, --registry-password <PASSWORD> Registry password provided by Ericom ($ES_REGISTRY) (mandatory)"
+        echo "   -v                                 Install a specific version (e.g. Rel-20.05.649)"
+        echo "   -r                                 List the last 3 official Releases"
+        echo "   --registry <IP:Port>               Offline Registry"
+        echo "   -n <NS> [NS]                       Install specific Namespace(s)"
+        echo "                                      Namespaces: shield-management, shield-proxy, shield-farm, shield-elk"
+        echo "   -l                                 Set Label(s) on the node"
+        echo "   -h                                 Display this message"
     fi
     echo
 }
@@ -84,12 +88,12 @@ for LOG_ARG in "$@"; do
         continue
     fi
     case "$LOG_ARG" in
-    -p | --password)
+    -p | --registry-password)
         MASK_NEXT="true"
         LOG_ARGS+=("$LOG_ARG")
         ;;
-    --password=*)
-        LOG_ARGS+=("--password=********")
+    --registry-password=*)
+        LOG_ARGS+=("--registry-password=********")
         ;;
     -p?*)
         LOG_ARGS+=("-p********")
@@ -161,7 +165,11 @@ args="$@"
 while [ $# -ne 0 ]; do
     arg="$1"
     case "$arg" in
-    -p | --password)
+    --registry-user)
+        shift
+        DOCKER_USER="$1"
+        ;;
+    -p | --registry-password)
         shift
         PASSWORD="$1"
         ;;
@@ -210,10 +218,15 @@ if [ $VERSION = "latest" ]; then
 fi
 echo "Version:" "$VERSION"
 
-# Require Password if Not working with Offline Registry and if Docker is not logged in
-if [ -z "$ES_OFFLINE_REGISTRY" ] && [ "$PASSWORD" == "" ]; then
-    if ! [ -f  $DOCKER_LOGIN_FILE ] || [ $(grep -c auth $DOCKER_LOGIN_FILE) -lt 1 ]; then
-      echo " Error: Password is missing"
+# true if docker already holds credentials for the Shield registry (docker may store them in a credential helper)
+function registry_logged_in() {
+    [ -f "$DOCKER_LOGIN_FILE" ] && grep -q "\"$ES_REGISTRY\"" "$DOCKER_LOGIN_FILE" && grep -qE '"auth"|"credsStore"' "$DOCKER_LOGIN_FILE"
+}
+
+# Require registry user and password if Not working with Offline Registry and if Docker is not logged in
+if [ -z "$ES_OFFLINE_REGISTRY" ] && { [ "$PASSWORD" == "" ] || [ -z "$DOCKER_USER" ]; }; then
+    if ! registry_logged_in; then
+      echo " Error: Registry user (--registry-user) and password (--registry-password) are mandatory"
       usage
       exit 1
      else
@@ -222,9 +235,9 @@ if [ -z "$ES_OFFLINE_REGISTRY" ] && [ "$PASSWORD" == "" ]; then
 fi
 
 function docker_login() {
-    if ! [ -f  $DOCKER_LOGIN_FILE ] || [ $(grep -c auth $DOCKER_LOGIN_FILE) -lt 1 ]; then
-        echo "docker login" $DOCKER_USER
-        echo "$PASSWORD" | docker login --username=$DOCKER_USER --password-stdin
+    if ! registry_logged_in; then
+        echo "docker login $ES_REGISTRY" $DOCKER_USER
+        echo "$PASSWORD" | docker login "$ES_REGISTRY" --username=$DOCKER_USER --password-stdin
         if [ $? == 0 ]; then
             echo "Login Succeeded!"
         else
@@ -268,12 +281,12 @@ EOF
 fi
 
 if [ $ES_OFFLINE = "false" ] || [ ! -z "${ES_OFFLINE_REGISTRY_PREFIX}" ]; then
-   docker image pull "${ES_OFFLINE_REGISTRY_PREFIX}securebrowsing/es-shield-cli:$VERSION"
+   docker image pull "${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION"
 fi   
 if [ $(docker image ls | grep -c $VERSION) -lt 1 ]; then
     echo
     echo "Error: Cannot Pull Docker image es-shield-cli: $VERSION"
-    echo "  Verify the version exists and the password is correct "
+    echo "  Verify the version exists and the registry user and password are correct "
     exit 1
 fi
 
@@ -281,7 +294,7 @@ DOCKER_BIN=$(which docker)
 SHIELD_CLI_DOCKER_CMD="sudo docker run --rm -it --privileged \
                   -v $HOME/.kube:/home/ericom/.kube \
                   -v /var/run/docker.sock:/var/run/docker.sock \
-                  -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}securebrowsing/es-shield-cli:$VERSION bash"
+                  -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION bash"
 
 echo "$SHIELD_CLI_DOCKER_CMD" >$SHIELD_CMD
 chmod +x $SHIELD_CMD
@@ -289,7 +302,7 @@ chmod +x $SHIELD_CMD
 SHIELD_DOCKER_CMD="docker run --rm -d -it --name shield-cli --privileged \
                   -v $HOME/.kube:/home/ericom/.kube \
                   -v /var/run/docker.sock:/var/run/docker.sock \
-                  -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}securebrowsing/es-shield-cli:$VERSION bash"
+                  -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION bash"
 
 if [ $(docker ps -a | grep -c shield-cli) -ge 1 ];then
    # Remove running container

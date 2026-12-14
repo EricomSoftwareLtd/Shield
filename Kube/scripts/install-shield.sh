@@ -63,7 +63,7 @@ if [ $? != 0 ]; then
    echo
    echo "*************** Installation Failed, Exiting!"
    echo
-   echo "Make sure you are using the right password!"
+   echo "Make sure you are using the right registry user and password (--registry-user, --registry-password)!"
    exit 1
 fi
 

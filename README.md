@@ -9,16 +9,19 @@ Install Shield:
 ```bash
 wget https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/master/Kube/scripts/install-shield.sh
 chmod +x ./install-shield.sh
-sudo ./install-shield.sh -d -p <PASSWORD> -l
+sudo ./install-shield.sh -d --registry-user <USER> -p <PASSWORD> -l
 
 ```
+`<USER>` and `<PASSWORD>` are your Ericom Shield registry (`registry.ericomcloud.net`) credentials, provided by Ericom.
+
 Installation Process can take 10-30 minutes depending on the machine and the internet connection
 
 Help:
 ```bash
 sudo ./install-shield.sh
 -l |--label: Set all labels on the created node  
--p <PASSWORD>: Password for Shield   
+--registry-user <USER>: Registry user for Shield (mandatory)  
+-p |--registry-password <PASSWORD>: Registry password for Shield (mandatory)  
 -v |--version <version-name>: Install a specific version (i.e. YY.MM.Build)
 ```
 
