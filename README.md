@@ -15,14 +15,12 @@ sudo ./install-shield.sh -d -p <PASSWORD> -l
 Installation Process can take 10-30 minutes depending on the machine and the internet connection
 
 Help:
-
+```bash
 sudo ./install-shield.sh
-
 -l |--label: Set all labels on the created node  
-
 -p <PASSWORD>: Password for Shield   
-
 -v |--version <version-name>: Install a specific version (i.e. YY.MM.Build)
+```
 
 To connect to Rancher Admin Console, connect to the Host IP where the Admin is running and use port **8443**.  
 To connect to Shield Admin Console, connect to the Host IP where the Admin is running and use port **30181**.  
