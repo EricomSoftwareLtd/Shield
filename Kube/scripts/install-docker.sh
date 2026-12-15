@@ -7,6 +7,13 @@ APP_BIN="/usr/bin/docker"
 ES_FORCE=false
 
 export DEBIAN_FRONTEND=noninteractive
+export NEEDRESTART_MODE=a
+
+# sudo resets the environment, so pass the non-interactive settings explicitly.
+# NEEDRESTART_MODE=a stops the "Daemons using outdated libraries" prompt on Ubuntu 22.04+.
+apt_get() {
+    sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "$@"
+}
 
 usage() {
     echo " Usage: $0 [-f|--force]"
@@ -55,14 +62,14 @@ setup_docker_repo() {
         return 0
     fi
     echo "Configuring Docker official apt repository for ${ID} ${VERSION_CODENAME} ..."
-    sudo apt-get ${waitForLock} update || return $?
-    sudo apt-get ${waitForLock} -y install ca-certificates curl gnupg || return $?
+    apt_get ${waitForLock} update || return $?
+    apt_get ${waitForLock} -y install ca-certificates curl gnupg || return $?
     sudo install -m 0755 -d /etc/apt/keyrings
     sudo curl -fsSL "https://download.docker.com/linux/${ID}/gpg" -o /etc/apt/keyrings/docker.asc || return $?
     sudo chmod a+r /etc/apt/keyrings/docker.asc
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/${ID} ${VERSION_CODENAME} stable" |
         sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
-    sudo apt-get ${waitForLock} update || return $?
+    apt_get ${waitForLock} update || return $?
 }
 
 # Pick the newest package version from the repo that matches DEB_APP_VERSION (e.g. 5:23.0*).
@@ -81,22 +88,22 @@ if [ ! -x "$APP_BIN" ] || [ "$($APP_BIN version 2>/dev/null | grep -c $APP_VERSI
     setup_docker_repo || exit $?
     if [ -z "$(apt-cache search --names-only '^docker-ce$')" ]; then
         DOCKER_SCRIPT_URL="https://releases.rancher.com/install-docker/$APP_VERSION.sh"
-        curl -LJ --progress-bar $DOCKER_SCRIPT_URL | sudo sh
+        curl -LJ --progress-bar $DOCKER_SCRIPT_URL | sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sh
     else
-        sudo apt-get ${waitForLock} update || exit $?
-        sudo apt-get ${waitForLock} -y install software-properties-common || exit $?
+        apt_get ${waitForLock} update || exit $?
+        apt_get ${waitForLock} -y install software-properties-common || exit $?
         sudo add-apt-repository -y universe || exit $?
-        sudo apt-get ${waitForLock} update || exit $?
-        sudo apt-get ${waitForLock} -y purge docker.io containerd || exit $?
+        apt_get ${waitForLock} update || exit $?
+        apt_get ${waitForLock} -y purge docker.io containerd || exit $?
         sudo apt-mark unhold docker-ce
         DOCKER_CE_VERSION="$(resolve_docker_pkg_version docker-ce)"
         DOCKER_CE_CLI_VERSION="$(resolve_docker_pkg_version docker-ce-cli)"
         if [ -n "$DOCKER_CE_VERSION" ] && [ -n "$DOCKER_CE_CLI_VERSION" ]; then
             echo "Installing docker-ce=${DOCKER_CE_VERSION} docker-ce-cli=${DOCKER_CE_CLI_VERSION}"
-            sudo apt-get ${waitForLock} install --allow-downgrades -y "docker-ce=${DOCKER_CE_VERSION}" "docker-ce-cli=${DOCKER_CE_CLI_VERSION}" "containerd.io" || exit $?
+            apt_get ${waitForLock} install --allow-downgrades -y "docker-ce=${DOCKER_CE_VERSION}" "docker-ce-cli=${DOCKER_CE_CLI_VERSION}" "containerd.io" || exit $?
         else
             echo "No matching docker-ce version found in repo, installing latest available"
-            sudo apt-get ${waitForLock} install -y "docker-ce" "docker-ce-cli" "containerd.io" || exit $?
+            apt_get ${waitForLock} install -y "docker-ce" "docker-ce-cli" "containerd.io" || exit $?
         fi
     fi
     sudo apt-mark hold docker-ce
