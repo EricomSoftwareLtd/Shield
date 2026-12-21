@@ -7,7 +7,7 @@ Welcome! This repository includes all the steps required to deploy Ericom Shield
 Install Shield:
 
 ```bash
-wget https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/master/Kube/scripts/install-shield.sh
+wget https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/Kube/scripts/install-shield.sh
 chmod +x ./install-shield.sh
 sudo ./install-shield.sh -d --registry-user <USER> -p <PASSWORD> -l
 

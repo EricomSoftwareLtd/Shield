@@ -4,7 +4,7 @@
 #######################################BH###
 
 ES_OFFLINE="false"
-FILE_SERVER="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/master/Kube/scripts"
+FILE_SERVER="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/Kube/scripts"
 REGISTRY_FILE_SERVER_PORT=85
 #Check if we are root
 if ((EUID != 0)); then
