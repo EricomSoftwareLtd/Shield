@@ -8,28 +8,27 @@ FILE_SERVER="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/Kub
 REGISTRY_FILE_SERVER_PORT=85
 ES_FORCE_INSTALL="false"
 
-#Check if we are root
 if ((EUID != 0)); then
     echo " Please run it as Root"
     echo "sudo -E $0 $@"
     exit
 fi
 
-args="$@"
+ARGS=("$@")
 
 while [ $# -ne 0 ]; do
     arg="$1"
     case "$arg" in
-    --registry) # Specify Offline Registry address and port
+    --registry)
         shift
         export ES_OFFLINE_REGISTRY="$1"
         FILE_SERVER="$(echo $ES_OFFLINE_REGISTRY | cut -d ":" -f1):$REGISTRY_FILE_SERVER_PORT"
         FILE_SERVER="http://$FILE_SERVER/ericomshield"
         ;;
-    -O | --Offline) # Offline Mode
+    -O | --Offline)
         ES_OFFLINE="true"
         ;;
-    -f | --force) # force installation
+    -f | --force)
         ES_FORCE_INSTALL="true"
         ;;
     esac
@@ -49,12 +48,10 @@ if [ "$HOME" = "/root" ]; then
 fi
 
 if [ $ES_OFFLINE = "false" ]; then
-    # An Error Occured Downloading the install script
     if ! wget "$FILE_SERVER/install-shield-from-container.sh" --tries 3 -O install-shield-from-container-new.sh; then
         rm -f install-shield-from-container-new.sh
         if [ -f install-shield-from-container.sh ]; then
-            # File Cannot be downloaded but local file exists, assuming OFFLINE_MODE
-            args="$args -O"
+            ARGS+=("-O")
         else
             echo
             echo " Cannot Download $FILE_SERVER/install-shield-from-container.sh"
@@ -72,7 +69,7 @@ fi
 
 chmod +x install-shield-from-container.sh
 
-if ! bash ./install-shield-from-container.sh $args; then
+if ! bash ./install-shield-from-container.sh "${ARGS[@]}"; then
     echo
     echo "*************** Installation Failed, Exiting!"
     echo

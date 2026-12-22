@@ -23,7 +23,6 @@ ES_file_install_shield_local="install-shield-local.sh"
 ES_file_prepare_servers="shield-prepare-servers"
 ES_OFFLINE="false"
 
-# downloaded on its own by install-shield.sh, so it must not depend on other files
 log_message() {
     local PREV_RET_CODE=$?
     echo "$@"
@@ -42,7 +41,6 @@ usage() {
     else
         CMD=$0
     fi
-    #these ones are un-documented: [-d|--dev] [-s|--staging] [-O|Offline]
     echo
     echo " Usage: "
     echo "$CMD --registry-user <USER> --registry-password <PASSWORD> [-v|--version <version-name>] [-r|--releases] [--registry <Shield-Registry-IP:Port>] [-n|--namespace <NAMESPACE> (<NAMESPACE>)] [-l|--label] [-h|--help]"
@@ -62,7 +60,6 @@ usage() {
     echo
 }
 
-#Check if we are root
 if ((EUID != 0)); then
     usage
     echo " Please run it as Root"
@@ -70,7 +67,6 @@ if ((EUID != 0)); then
     exit
 fi
 
-# Create the Ericom empty dir if necessary
 if [ ! -d $ES_PATH ]; then
     mkdir -p $ES_PATH
     chmod 0755 $ES_PATH
@@ -78,7 +74,6 @@ fi
 
 cd "$ES_PATH" || exit 1
 
-# Log the command line with the password value masked
 LOG_ARGS=()
 MASK_NEXT="false"
 for LOG_ARG in "$@"; do
@@ -105,8 +100,6 @@ for LOG_ARG in "$@"; do
 done
 log_message "********    $0 ${LOG_ARGS[*]}"
 
-# download TO (local-file) FROM (remote-url)
-# [+x] chmod executable
 download_and_check() {
     curl -sL -S -o "$1" "$2"
     if [ ! -f "$1" ] || [ $(grep -c -x "$NOT_FOUND_STR" "$1") -ge 1 ]; then
@@ -160,7 +153,23 @@ list_versions() {
     echo -n $VERSION >"$ES_VERSION_FILE"
 }
 
-args="$@"
+FWD_ARGS=()
+SKIP_NEXT="false"
+for FWD_ARG in "$@"; do
+    if [ "$SKIP_NEXT" = "true" ]; then
+        SKIP_NEXT="false"
+        continue
+    fi
+    case "$FWD_ARG" in
+    --registry-user | -p | --registry-password)
+        SKIP_NEXT="true"
+        ;;
+    --registry-user=* | --registry-password=* | -p?*) ;;
+    *)
+        FWD_ARGS+=("$FWD_ARG")
+        ;;
+    esac
+done
 
 while [ $# -ne 0 ]; do
     arg="$1"
@@ -177,19 +186,19 @@ while [ $# -ne 0 ]; do
         shift
         echo -n "$1" >"$ES_VERSION_FILE"
         ;;
-    -d | --dev) # Dev Channel
+    -d | --dev)
         list_versions "Dev"
         ;;
-    -s | --staging) # Staging Channel
+    -s | --staging)
         list_versions "Staging"
         ;;
-    -r | --releases) # List the official releases
+    -r | --releases)
         list_versions
         ;;
-    -O | --Offline) # Offline Mode
+    -O | --Offline)
         ES_OFFLINE="true"
         ;;
-    --registry) # Specify Offline Registry address and port
+    --registry)
         shift
         export ES_OFFLINE_REGISTRY="$1"
         ES_OFFLINE="true"
@@ -206,22 +215,18 @@ if [ ! -z "$ES_OFFLINE_REGISTRY" ]; then
     ES_OFFLINE_REGISTRY_PREFIX="$ES_OFFLINE_REGISTRY/"
 fi
 
-#check if there is a version to use
 if [ -f "$ES_VERSION_FILE" ]; then
     VERSION=$(cat "$ES_VERSION_FILE")
 fi
 
-#if version = latest check what is the latest
 if [ $VERSION = "latest" ]; then
     list_versions "latest"
 fi
 echo "Version:" "$VERSION"
 
-# docker may keep the credentials in a credential helper ("credsStore")
 registry_logged_in() {
     [ -f "$DOCKER_LOGIN_FILE" ] && grep -q "\"$ES_REGISTRY\"" "$DOCKER_LOGIN_FILE" && grep -qE '"auth"|"credsStore"' "$DOCKER_LOGIN_FILE"
 }
-# Require registry user and password if Not working with Offline Registry and if Docker is not logged in
 if [ -z "$ES_OFFLINE_REGISTRY" ] && { [ "$PASSWORD" == "" ] || [ -z "$DOCKER_USER" ]; }; then
     if ! registry_logged_in; then
         echo " Error: Registry user (--registry-user) and password (--registry-password) are mandatory"
@@ -232,16 +237,11 @@ if [ -z "$ES_OFFLINE_REGISTRY" ] && { [ "$PASSWORD" == "" ] || [ -z "$DOCKER_USE
     fi
 fi
 
-# $ES_REGISTRY resolves (latency based DNS) to one of several regional registry proxies, and a registry
-# token is valid only in the region that issued it. Pin the name to one address in /etc/hosts so all pulls
-# from this host reach the same region ("Unable to verify the JWT token" otherwise).
-# The pin is refreshed on every run; an entry added by the user (without the marker) is left alone.
 pin_registry_address() {
     local marker="# shield-registry-pin" name="${ES_REGISTRY//./\\.}" ip
     if [ "${ES_REGISTRY_PIN:-true}" != "true" ]; then
         return 0
     fi
-    # rewrite in place (not sed -i): /etc/hosts can be a bind mount that cannot be replaced
     local hosts
     hosts="$(grep -vE "[[:space:]]${name}[[:space:]]*${marker}\$" /etc/hosts || :)"
     printf '%s\n' "$hosts" >/etc/hosts
@@ -333,19 +333,14 @@ SHIELD_DOCKER_CMD="docker run --rm -d -it --name shield-cli --privileged \
                   -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION bash"
 
 if [ $(docker ps -a | grep -c shield-cli) -ge 1 ]; then
-    # Remove running container
     docker rm -f shield-cli
 fi
-# Running (new) container
-$SHIELD_DOCKER_CMD $@
+$SHIELD_DOCKER_CMD
 
 cd "$HOME"
 
-# if shield-repo is already under shield folder => Rename it
 if [ -d $ES_PATH/shield ]; then
-    # remove the old old one
     rm -rf $ES_PATH/shield-old
-    #move the current one to old
     mv $ES_PATH/shield $ES_PATH/shield-old
 fi
 
@@ -375,8 +370,14 @@ if [ ! -z "$ES_OFFLINE_REGISTRY" ]; then
     fi
 fi
 
-"./$ES_file_install_shield_local" $args
+INSTALL_RET=0
+"./$ES_file_install_shield_local" "${FWD_ARGS[@]}" || INSTALL_RET=$?
 
 docker rm -f shield-cli
 
 chown -R --reference="$HOME" "$HOME" || :
+
+if ((INSTALL_RET != 0)); then
+    log_message "*************** $ES_file_install_shield_local Failed (exit code $INSTALL_RET), see $LOGFILE" || :
+fi
+exit $INSTALL_RET

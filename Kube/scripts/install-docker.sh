@@ -9,7 +9,6 @@ ES_FORCE=false
 export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=a
 
-# sudo resets the environment, so pass the non-interactive settings explicitly
 apt_get() {
     sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get "$@"
 }
@@ -21,15 +20,14 @@ usage() {
 source /etc/os-release
 IFS=. read major_version minor_version <<<"${VERSION_ID}"
 
-# Docker version per Ubuntu release, the same as shield-prepare-servers installs
 if [ "${ID}" != "ubuntu" ] || [ "${major_version}" -lt 20 ]; then
     APP_VERSION="19.03"
 elif [ "${major_version}" -lt 24 ]; then
-    APP_VERSION="23.0" # 20.04, 22.04
+    APP_VERSION="23.0"
 elif [ "${major_version}" -lt 26 ]; then
-    APP_VERSION="26.1" # 24.04
+    APP_VERSION="26.1"
 else
-    APP_VERSION="29.3" # 26.04
+    APP_VERSION="29.3"
 fi
 DEB_APP_VERSION="5:$APP_VERSION"
 
@@ -51,7 +49,6 @@ while [ $# -ne 0 ]; do
     shift
 done
 
-# The option for waiting for locks exists only from 20.04
 waitForLock=""
 if [ "${major_version}" -gt 20 ] || { [ "${major_version}" -eq 20 ] && [ "${minor_version#0}" -ge 4 ]; }; then
     waitForLock='-o DPkg::Lock::Timeout=300'
@@ -59,10 +56,8 @@ else
     echo "Ubuntu version is older than 20.04."
 fi
 
-# Without Docker's apt repository a clean Ubuntu only offers 'docker.io', not 'docker-ce'
 setup_docker_repo() {
     command -v apt-get >/dev/null 2>&1 || return 0
-    # a second entry for the same repository makes apt fail
     if grep -rqs "download.docker.com" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
         return 0
     fi
@@ -79,7 +74,6 @@ setup_docker_repo() {
     apt_get ${waitForLock} update || return $?
 }
 
-# newest package version matching DEB_APP_VERSION, or the newest available
 resolve_docker_pkg_version() {
     local pkg="$1"
     local match
