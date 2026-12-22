@@ -10,8 +10,7 @@ ES_repo_docker="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/
 ES_file_docker="install-docker.sh"
 ES_repo_versions="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/Shield-Releases.txt"
 ES_repo_versions_file="shield-releases.txt"
-# London OCIR region directly: the registry.ericomcloud.net load balancer can fail with "Unable to verify the JWT token"
-ES_REGISTRY="uk-london-1.ocir.io"
+ES_REGISTRY="registry.ericomcloud.net"
 ES_IMAGES_REPO="$ES_REGISTRY/axmubmwqex9n/securebrowsing"
 DOCKER_USER=""
 PASSWORD=""
@@ -233,6 +232,32 @@ if [ -z "$ES_OFFLINE_REGISTRY" ] && { [ "$PASSWORD" == "" ] || [ -z "$DOCKER_USE
     fi
 fi
 
+# $ES_REGISTRY resolves (latency based DNS) to one of several regional registry proxies, and a registry
+# token is valid only in the region that issued it. Pin the name to one address in /etc/hosts so all pulls
+# from this host reach the same region ("Unable to verify the JWT token" otherwise).
+# The pin is refreshed on every run; an entry added by the user (without the marker) is left alone.
+pin_registry_address() {
+    local marker="# shield-registry-pin" name="${ES_REGISTRY//./\\.}" ip
+    if [ "${ES_REGISTRY_PIN:-true}" != "true" ]; then
+        return 0
+    fi
+    # rewrite in place (not sed -i): /etc/hosts can be a bind mount that cannot be replaced
+    local hosts
+    hosts="$(grep -vE "[[:space:]]${name}[[:space:]]*${marker}\$" /etc/hosts || :)"
+    printf '%s\n' "$hosts" >/etc/hosts
+    if grep -qE "^[^#]*[[:space:]]${name}([[:space:]]|\$)" /etc/hosts; then
+        echo "$ES_REGISTRY is already set in /etc/hosts, not pinning it"
+        return 0
+    fi
+    ip="$(getent ahostsv4 "$ES_REGISTRY" | awk 'NR==1 {print $1}')"
+    if [ -z "$ip" ]; then
+        log_message "Warning: cannot resolve $ES_REGISTRY, not pinning it in /etc/hosts" || :
+        return 0
+    fi
+    echo "$ip $ES_REGISTRY $marker" >>/etc/hosts
+    log_message "Pinned $ES_REGISTRY to $ip in /etc/hosts" || :
+}
+
 docker_login() {
     if ! registry_logged_in; then
         echo "docker login $ES_REGISTRY" $DOCKER_USER
@@ -263,6 +288,7 @@ DOCKER_GID=$(getent group docker | awk -F: '{print $3}')
 
 if [ -z "$ES_OFFLINE_REGISTRY" ]; then
     if [ $ES_OFFLINE = "false" ]; then
+        pin_registry_address
         docker_login
     fi
 else
