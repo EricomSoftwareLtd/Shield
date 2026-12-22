@@ -12,7 +12,7 @@ chmod +x ./install-shield.sh
 sudo -E ./install-shield.sh -d --registry-user <USER> -p <PASSWORD> -l
 
 ```
-`<USER>` and `<PASSWORD>` are your Ericom Shield registry (`registry.ericomcloud.net`) credentials, provided by Ericom.
+`<USER>` and `<PASSWORD>` are your Ericom Shield registry credentials, provided by Ericom.
 
 Installation Process can take 10-30 minutes depending on the machine and the internet connection
 
