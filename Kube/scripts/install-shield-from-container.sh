@@ -10,11 +10,10 @@ ES_repo_docker="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/
 ES_file_docker="install-docker.sh"
 ES_repo_versions="https://raw.githubusercontent.com/EricomSoftwareLtd/Shield/main/Shield-Releases.txt"
 ES_repo_versions_file="shield-releases.txt"
-# Shield images are hosted in the Ericom Shield registry
 ES_REGISTRY="registry.ericomcloud.net"
 ES_IMAGES_REPO="$ES_REGISTRY/axmubmwqex9n/securebrowsing"
-DOCKER_USER=""   # registry user provided by Ericom (--registry-user), mandatory
-PASSWORD=""      # registry password provided by Ericom (-p|--registry-password), mandatory
+DOCKER_USER=""
+PASSWORD=""
 DOCKER_LOGIN_FILE="$HOME/.docker/config.json"
 SHIELD_CLI='shield-cli'
 SHIELD_CMD="/usr/bin/$SHIELD_CLI"
@@ -24,11 +23,24 @@ ES_file_install_shield_local="install-shield-local.sh"
 ES_file_prepare_servers="shield-prepare-servers"
 ES_OFFLINE="false"
 
-function usage() {
+# downloaded on its own by install-shield.sh, so it must not depend on other files
+log_message() {
+    local PREV_RET_CODE=$?
+    echo "$@"
+    if [ -f "$LOGFILE" ]; then
+        echo "$(LC_ALL=C date): $@" >>"$LOGFILE"
+        if ((PREV_RET_CODE != 0)); then
+            return 1
+        fi
+    fi
+    return 0
+}
+
+usage() {
     if ! [[ $0 != "$BASH_SOURCE" ]]; then
-      CMD=$(ps -o comm= $PPID)
-     else
-      CMD=$0 
+        CMD=$(ps -o comm= $PPID)
+    else
+        CMD=$0
     fi
     #these ones are un-documented: [-d|--dev] [-s|--staging] [-O|Offline]
     echo
@@ -52,10 +64,9 @@ function usage() {
 
 #Check if we are root
 if ((EUID != 0)); then
-    # sudo su
     usage
     echo " Please run it as Root"
-    echo "sudo $0 $@"
+    echo "sudo -E $0 $@"
     exit
 fi
 
@@ -67,17 +78,6 @@ fi
 
 cd "$ES_PATH" || exit 1
 
-function log_message() {
-    local PREV_RET_CODE=$?
-    echo "$@"
-    if [ -f "$LOGFILE" ]; then
-        echo "$(LC_ALL=C date): $@" >>"$LOGFILE"
-        if ((PREV_RET_CODE != 0)); then
-            return 1
-        fi
-    fi
-    return 0
-}
 # Log the command line with the password value masked
 LOG_ARGS=()
 MASK_NEXT="false"
@@ -107,7 +107,7 @@ log_message "********    $0 ${LOG_ARGS[*]}"
 
 # download TO (local-file) FROM (remote-url)
 # [+x] chmod executable
-function download_and_check() {
+download_and_check() {
     curl -sL -S -o "$1" "$2"
     if [ ! -f "$1" ] || [ $(grep -c -x "$NOT_FOUND_STR" "$1") -ge 1 ]; then
         log_message "Error: cannot download "$2", exiting"
@@ -118,12 +118,12 @@ function download_and_check() {
     fi
 }
 
-function list_versions() {
+list_versions() {
     echo "Getting $ES_repo_versions"
     download_and_check $ES_repo_versions_file $ES_repo_versions
 
     if [ ! -z "$1" ]; then
-      OPTION="$1"
+        OPTION="$1"
     fi
 
     while [ -z "$OPTION" ]; do
@@ -154,9 +154,9 @@ function list_versions() {
     grep "$OPTION" $ES_repo_versions_file
     VERSION=$(grep "$OPTION" $ES_repo_versions_file | cut -d':' -f2)
     if [ -z "$VERSION" ]; then
-      log_message "Cannot find Version, exiting"
-      exit 1
-    fi 
+        log_message "Cannot find Version, exiting"
+        exit 1
+    fi
     echo -n $VERSION >"$ES_VERSION_FILE"
 }
 
@@ -195,7 +195,6 @@ while [ $# -ne 0 ]; do
         ES_OFFLINE="true"
         ;;
     -h | --help)
-        #    *)
         usage "h"
         exit
         ;;
@@ -214,31 +213,29 @@ fi
 
 #if version = latest check what is the latest
 if [ $VERSION = "latest" ]; then
-   list_versions "latest"
+    list_versions "latest"
 fi
 echo "Version:" "$VERSION"
 
-# true if docker already holds credentials for the Shield registry (docker may store them in a credential helper)
-function registry_logged_in() {
+# docker may keep the credentials in a credential helper ("credsStore")
+registry_logged_in() {
     [ -f "$DOCKER_LOGIN_FILE" ] && grep -q "\"$ES_REGISTRY\"" "$DOCKER_LOGIN_FILE" && grep -qE '"auth"|"credsStore"' "$DOCKER_LOGIN_FILE"
 }
-
 # Require registry user and password if Not working with Offline Registry and if Docker is not logged in
 if [ -z "$ES_OFFLINE_REGISTRY" ] && { [ "$PASSWORD" == "" ] || [ -z "$DOCKER_USER" ]; }; then
     if ! registry_logged_in; then
-      echo " Error: Registry user (--registry-user) and password (--registry-password) are mandatory"
-      usage
-      exit 1
-     else
-      echo "Already logged in"
-   fi
+        echo " Error: Registry user (--registry-user) and password (--registry-password) are mandatory"
+        usage
+        exit 1
+    else
+        echo "Already logged in"
+    fi
 fi
 
-function docker_login() {
+docker_login() {
     if ! registry_logged_in; then
         echo "docker login $ES_REGISTRY" $DOCKER_USER
-        echo "$PASSWORD" | docker login "$ES_REGISTRY" --username=$DOCKER_USER --password-stdin
-        if [ $? == 0 ]; then
+        if echo "$PASSWORD" | docker login "$ES_REGISTRY" --username=$DOCKER_USER --password-stdin; then
             echo "Login Succeeded!"
         else
             log_message "Cannot Login to docker, exiting"
@@ -248,10 +245,14 @@ function docker_login() {
 }
 
 if [ ! -x "/usr/bin/docker" ]; then
+    if [ ! -z "$ES_OFFLINE_REGISTRY" ] || [ $ES_OFFLINE = "true" ]; then
+        log_message "*************** Offline Deployment and Docker is not installed, Exiting!"
+        echo " Please run shield-prepare-servers from the registry node"
+        exit 1
+    fi
     download_and_check "$ES_file_docker" "$ES_repo_docker" "+x"
     log_message "***************     Installing Docker"
-    source "./$ES_file_docker"
-    if [ $? != 0 ]; then
+    if ! source "./$ES_file_docker"; then
         log_message "*************** $ES_file_docker Failed, Exiting!"
         exit 1
     fi
@@ -261,8 +262,8 @@ DOCKER_GID=$(getent group docker | awk -F: '{print $3}')
 
 if [ -z "$ES_OFFLINE_REGISTRY" ]; then
     if [ $ES_OFFLINE = "false" ]; then
-       docker_login
-    fi   
+        docker_login
+    fi
 else
     if [ ! -d /etc/docker ]; then
         mkdir /etc/docker
@@ -281,8 +282,8 @@ EOF
 fi
 
 if [ $ES_OFFLINE = "false" ] || [ ! -z "${ES_OFFLINE_REGISTRY_PREFIX}" ]; then
-   docker image pull "${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION"
-fi   
+    docker image pull "${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION"
+fi
 if [ $(docker image ls | grep -c $VERSION) -lt 1 ]; then
     echo
     echo "Error: Cannot Pull Docker image es-shield-cli: $VERSION"
@@ -304,10 +305,10 @@ SHIELD_DOCKER_CMD="docker run --rm -d -it --name shield-cli --privileged \
                   -v /var/run/docker.sock:/var/run/docker.sock \
                   -v $DOCKER_BIN:/usr/bin/docker --user 1000:$DOCKER_GID ${ES_OFFLINE_REGISTRY_PREFIX}${ES_IMAGES_REPO}/es-shield-cli:$VERSION bash"
 
-if [ $(docker ps -a | grep -c shield-cli) -ge 1 ];then
-   # Remove running container
-   docker rm -f shield-cli
-fi   
+if [ $(docker ps -a | grep -c shield-cli) -ge 1 ]; then
+    # Remove running container
+    docker rm -f shield-cli
+fi
 # Running (new) container
 $SHIELD_DOCKER_CMD $@
 
@@ -321,7 +322,7 @@ if [ -d $ES_PATH/shield ]; then
     mv $ES_PATH/shield $ES_PATH/shield-old
 fi
 
-if [ "$(ls $ES_PATH/*.yaml 2> /dev/null | wc -l)" -ge "1" ]; then
+if [ "$(ls $ES_PATH/*.yaml 2>/dev/null | wc -l)" -ge "1" ]; then
     echo "Keeping Custom Yaml"
     mkdir -p /tmp/yaml
     mv $ES_PATH/*.yaml /tmp/yaml/
@@ -331,18 +332,24 @@ else
     docker cp shield-cli:/home/ericom/ericomshield .
 fi
 
-docker cp shield-cli:/usr/bin/kubectl   /usr/local/bin/
-docker cp shield-cli:/usr/bin/helm      /usr/local/bin/
-docker cp shield-cli:/usr/bin/rancher   /usr/local/bin/
+docker cp shield-cli:/usr/bin/kubectl /usr/local/bin/
+docker cp shield-cli:/usr/bin/helm /usr/local/bin/
+docker cp shield-cli:/usr/bin/rancher /usr/local/bin/
 
 export PATH="/usr/local/bin:$PATH"
 
 cd "$ES_PATH"
 
 if [ ! -z "$ES_OFFLINE_REGISTRY" ]; then
-    ./$ES_file_prepare_servers add-registry "$ES_OFFLINE_REGISTRY" ./shield
+    if ! ./$ES_file_prepare_servers add-registry "$ES_OFFLINE_REGISTRY" ./shield; then
+        log_message "Error: cannot set Offline Registry $ES_OFFLINE_REGISTRY in the Shield chart, exiting"
+        docker rm -f shield-cli >/dev/null 2>&1
+        exit 1
+    fi
 fi
 
 "./$ES_file_install_shield_local" $args
 
 docker rm -f shield-cli
+
+chown -R --reference="$HOME" "$HOME" || :
